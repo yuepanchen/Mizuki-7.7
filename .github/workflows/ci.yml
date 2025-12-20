@@ -1,0 +1,59 @@
+name: CI - 构建并归档产物
+
+on:
+  # 满足要求1：任何推送到main分支的更新都会触发
+  push:
+    branches: [ "main" ]
+  # 你也可以添加 pull_request 触发，以便在合并前检查构建
+  pull_request:
+    branches: [ "main" ]
+  # 允许手动触发
+  workflow_dispatch:
+
+jobs:
+  build-and-archive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          # 这里检出完整的仓库历史，为后续推送提交做准备
+          fetch-depth: 0
+
+      - name: 设置 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+          cache: 'pnpm'
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 8
+
+      - name: 安装依赖
+        run: pnpm install
+
+      - name: 执行构建
+        run: pnpm build
+        # 注意：请确保你项目的 package.json 中定义了 "build" 脚本
+
+      - name: 配置 Git 用户
+        # 此步骤为自动提交配置身份，提交者将显示为 "github-actions[bot]"
+        run: |
+          git config --global user.name 'github-actions[bot]'
+          git config --global user.email 'github-actions[bot]@users.noreply.github.com'
+
+      - name: 强制推送到 gh-pages 分支
+        # 这是核心步骤，将构建产物目录强制推送到一个独立分支，实现永久存储
+        env:
+          # 获取 GitHub Token，用于推送代码
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # 1. 切换到构建输出目录（请根据你的项目实际情况修改 `dist`）
+          cd dist
+          # 2. 初始化一个临时Git仓库，并将其强制推送到远程的 gh-pages 分支
+          git init
+          git add -A
+          git commit -m "Deploy built artifacts from commit ${{ github.sha }}"
+          git push --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" HEAD:gh-pages
